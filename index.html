@@ -1,0 +1,950 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no">
+  <title>Orbit Beam - Free HTML5 Game</title>
+  <meta name="description" content="Play Orbit Beam - Tap to balance a cosmic beam while leaving glowing star trails in a vibrant galaxy backdrop.">
+  <meta name="theme-color" content="#0a0a1a">
+
+  <!-- Open Graph -->
+  <meta property="og:type" content="website">
+  <meta property="og:title" content="Orbit Beam - Free HTML5 Game">
+  <meta property="og:description" content="Tap to flip orbit direction and pass your beam through rotating gates. How far can you go?">
+  <meta property="og:url" content="https://balinti.github.io/orbit-beam/">
+  <meta property="og:image" content="https://balinti.github.io/orbit-beam/preview.png">
+
+  <!-- Twitter Card -->
+  <meta name="twitter:card" content="summary_large_image">
+  <meta name="twitter:title" content="Orbit Beam - Free HTML5 Game">
+  <meta name="twitter:description" content="Tap to flip orbit direction and pass your beam through rotating gates. How far can you go?">
+  <meta name="twitter:image" content="https://balinti.github.io/orbit-beam/preview.png">
+
+  <link rel="canonical" href="https://balinti.github.io/orbit-beam/">
+
+  <script async src="https://pagead2.googlesyndication.com/pagead/js/adsbygoogle.js?client=ca-pub-4099346100621490" crossorigin="anonymous"></script>
+
+  <script type="application/ld+json">
+  {
+    "@context": "https://schema.org",
+    "@type": "VideoGame",
+    "name": "Orbit Beam",
+    "description": "Tap to flip orbit direction and guide your beam through rotating gates in this hyper-casual HTML5 game.",
+    "genre": "Hyper-Casual",
+    "url": "https://balinti.github.io/orbit-beam/",
+    "applicationCategory": "Game",
+    "operatingSystem": "Any",
+    "offers": {
+      "@type": "Offer",
+      "price": "0",
+      "priceCurrency": "USD"
+    }
+  }
+  </script>
+
+  <style>
+    * { margin: 0; padding: 0; box-sizing: border-box; }
+    html, body {
+      width: 100%; height: 100%;
+      background: #0a0a1a;
+      display: flex; flex-direction: column;
+      align-items: center;
+      font-family: 'Segoe UI', system-ui, sans-serif;
+      color: #ccc;
+      overflow-x: hidden;
+    }
+    #game-wrap {
+      position: relative;
+      width: 100%;
+      max-width: 420px;
+      flex-shrink: 0;
+    }
+    canvas {
+      display: block;
+      width: 100%;
+      height: auto;
+      touch-action: none;
+      cursor: pointer;
+    }
+    #info-section {
+      width: 100%;
+      max-width: 420px;
+      padding: 18px 16px 32px;
+      color: #aaa;
+      font-size: 14px;
+      line-height: 1.6;
+    }
+    #info-section h2 { color: #eee; font-size: 17px; margin-bottom: 6px; }
+    #info-section p { margin-bottom: 8px; }
+    #info-section .faq-q { color: #c8b8ff; font-weight: 600; margin-top: 12px; }
+    .ad-slot {
+      width: 100%; max-width: 420px;
+      min-height: 60px;
+      display: flex; align-items: center; justify-content: center;
+      margin: 8px 0;
+    }
+  </style>
+</head>
+<body>
+<div id="game-wrap">
+  <canvas id="c"></canvas>
+</div>
+
+<div class="ad-slot">
+  <!-- AdSense banner anchor -->
+  <ins class="adsbygoogle"
+       style="display:block;width:320px;height:50px"
+       data-ad-client="ca-pub-4099346100621490"
+       data-ad-slot="auto"
+       data-ad-format="auto"
+       data-full-width-responsive="true"></ins>
+  <script>(adsbygoogle = window.adsbygoogle || []).push({});</script>
+</div>
+
+<div id="info-section">
+  <h2>Orbit Beam — Gate Runner</h2>
+  <p>Your ship auto-orbits a planet shooting a beam outward. <strong>Tap or press Space/Enter</strong> to instantly flip your orbit direction (CW ↔ CCW). Time your flips so the beam passes through the opening in each rotating gate ring.</p>
+  <p>Build combos with <em>Perfect</em> clears, survive shrinking gaps, and chase the leaderboard!</p>
+
+  <p class="faq-q">How do I score higher?</p>
+  <p>Hit the center of each gate opening for a PERFECT bonus — it builds your combo multiplier faster than a regular clear.</p>
+
+  <p class="faq-q">What happens at higher levels?</p>
+  <p>After gate 25, double-gate rings appear. After gate 50, fake-out gates blink their opening position once before locking — stay sharp!</p>
+
+  <p class="faq-q">Does progress save?</p>
+  <p>Your best score and peak combo are saved locally in your browser via localStorage.</p>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+// ── Canvas setup ──────────────────────────────────────────────────────────────
+const canvas = document.getElementById('c');
+const ctx    = canvas.getContext('2d');
+const DPR    = Math.min(window.devicePixelRatio || 1, 2);
+const W_CSS  = 420;
+const H_CSS  = 720;
+canvas.width  = W_CSS * DPR;
+canvas.height = H_CSS * DPR;
+canvas.style.width  = W_CSS + 'px';
+canvas.style.height = H_CSS + 'px';
+ctx.scale(DPR, DPR);
+const W = W_CSS, H = H_CSS;
+const CX = W / 2, CY = H / 2 - 20;
+
+// ── Persistent state ──────────────────────────────────────────────────────────
+let bestScore = parseInt(localStorage.getItem('ob_best') || '0');
+let bestCombo = parseInt(localStorage.getItem('ob_combo') || '0');
+
+// ── Game constants ─────────────────────────────────────────────────────────────
+const PLANET_R     = 28;
+const ORBIT_R      = 78;
+const SHIP_SIZE    = 7;
+const BEAM_LEN     = 140;
+const BASE_SPEED   = 1.5; // deg/frame at 60fps → rad/s
+const BASE_SPAWN   = 2200; // ms
+const GATE_INNER_R = 110;
+const GATE_OUTER_R = 126;
+
+// ── State machine ─────────────────────────────────────────────────────────────
+let state = 'start'; // 'start' | 'playing' | 'gameover'
+
+// ── Game vars ─────────────────────────────────────────────────────────────────
+let score, combo, peakCombo, hue;
+let shipAngle, orbitDir;    // orbitDir: +1 CW, -1 CCW
+let gates;
+let particles;
+let shakeAmt, shakeDur;
+let lastTime, elapsed;
+let timeScale;
+let nearMissTimer;
+let spawnTimer, spawnInterval;
+let difficulty;
+let stars;
+let frameHue;
+
+// ── Stars ─────────────────────────────────────────────────────────────────────
+function initStars() {
+  stars = [];
+  for (let i = 0; i < 120; i++) {
+    stars.push({
+      x: Math.random() * W,
+      y: Math.random() * H,
+      r: Math.random() * 1.4 + 0.3,
+      speed: Math.random() * 0.15 + 0.03,
+      brightness: Math.random() * 0.6 + 0.3,
+      hOffset: Math.random() * 360
+    });
+  }
+}
+
+function resetGame() {
+  score       = 0;
+  combo       = 0;
+  peakCombo   = 0;
+  hue         = 200;
+  frameHue    = 0;
+  shipAngle   = -Math.PI / 2; // top
+  orbitDir    = 1;
+  gates       = [];
+  particles   = [];
+  shakeAmt    = 0;
+  shakeDur    = 0;
+  lastTime    = null;
+  elapsed     = 0;
+  timeScale   = 1;
+  nearMissTimer = 0;
+  spawnTimer  = 0;
+  spawnInterval = BASE_SPAWN;
+  difficulty  = 0;
+  initStars();
+}
+
+// ── Gate ─────────────────────────────────────────────────────────────────────
+// angle: where gap center is (rad), in world coords (matches beam angle)
+// gapSize: half-angle of opening (rad)
+// rotSpeed: rad/ms
+// type: 'normal' | 'fakeout'
+function spawnGate() {
+  const d = difficulty;
+  // Gap shrinks with difficulty
+  const gapHalf = Math.max(0.28, 0.58 - d * 0.006);
+  // Rotation speed increases
+  const rotSpd  = (0.0005 + d * 0.000018) * (Math.random() < 0.5 ? 1 : -1);
+  // Place gap at a plausible angle relative to ship so it's reachable in time
+  // offset from current ship angle by 60-270 deg
+  const offset  = (Math.PI / 3) + Math.random() * (Math.PI * 4 / 3);
+  const gapAngle = shipAngle + offset;
+
+  const isFakeout = d >= 50 && Math.random() < 0.22;
+  const isDouble  = d >= 25 && Math.random() < 0.20;
+
+  const gate = {
+    angle:     gapAngle,
+    gapHalf:   gapHalf,
+    rotSpeed:  rotSpd,
+    alpha:     0,
+    dead:      false,
+    cleared:   false,
+    type:      isFakeout ? 'fakeout' : 'normal',
+    // fakeout state
+    fakePhase: 0,  // 0=show original, 1=shift to new, 2=locked
+    fakeTimer: 0,
+    fakeNewAngle: gapAngle + (Math.random() < 0.5 ? 1 : -1) * (Math.PI / 3 + Math.random() * 0.5),
+    // double gate
+    double: isDouble,
+    angle2:    gapAngle + Math.PI + (Math.random() - 0.5) * 0.8,
+    gapHalf2:  Math.max(0.24, gapHalf - 0.05),
+    cleared2:  false,
+  };
+  gates.push(gate);
+}
+
+// ── Particles ─────────────────────────────────────────────────────────────────
+function addParticles(x, y, count, h, burst) {
+  for (let i = 0; i < count; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = (Math.random() * 3 + 1) * (burst ? 2 : 1);
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1,
+      decay: 0.02 + Math.random() * 0.04,
+      r:   Math.random() * 3 + 1,
+      h
+    });
+  }
+}
+
+function addDeathParticles() {
+  for (let i = 0; i < 60; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = Math.random() * 6 + 2;
+    const sx = CX + Math.cos(shipAngle) * ORBIT_R;
+    const sy = CY + Math.sin(shipAngle) * ORBIT_R;
+    particles.push({
+      x: sx, y: sy,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1,
+      decay: 0.018 + Math.random() * 0.025,
+      r: Math.random() * 4 + 2,
+      h: hue
+    });
+  }
+}
+
+function addNearMissSparks(x, y) {
+  for (let i = 0; i < 14; i++) {
+    const angle = Math.random() * Math.PI * 2;
+    const spd   = Math.random() * 4 + 2;
+    particles.push({
+      x, y,
+      vx: Math.cos(angle) * spd,
+      vy: Math.sin(angle) * spd,
+      life: 1,
+      decay: 0.04 + Math.random() * 0.05,
+      r: Math.random() * 2 + 0.5,
+      h: 55 // yellow sparks
+    });
+  }
+}
+
+// ── Shake ─────────────────────────────────────────────────────────────────────
+function addShake(amt, dur) {
+  if (amt > shakeAmt) { shakeAmt = amt; shakeDur = dur; }
+}
+
+// ── Angle helpers ─────────────────────────────────────────────────────────────
+function normalizeAngle(a) {
+  a = a % (Math.PI * 2);
+  if (a < 0) a += Math.PI * 2;
+  return a;
+}
+
+function angleDiff(a, b) {
+  // signed smallest diff a→b
+  let d = normalizeAngle(b - a);
+  if (d > Math.PI) d -= Math.PI * 2;
+  return d;
+}
+
+// ── Check beam vs gate ─────────────────────────────────────────────────────────
+// beamAngle: current ship angle
+// returns: 'clear' | 'perfect' | 'miss' | 'pass' (beam not yet reached this gate's angular zone)
+function checkGate(gate, beamAngle) {
+  // We check if beam center (==beamAngle, single ray) hits the gate ring.
+  // The gate ring is at radius GATE_INNER_R..GATE_OUTER_R from CX,CY.
+  // The beam goes from ship outward at beamAngle.
+  // Beam endpoint at ORBIT_R + BEAM_LEN from center.
+  // Beam intersects gate ring if ORBIT_R < GATE_INNER_R (it does: 78 < 110).
+  // So beam always passes through gate band. Question is: at what angle?
+  // The beam IS along shipAngle. So the beam hits the gate ring at angle beamAngle.
+
+  // Get effective gap angle
+  let gapCenter = normalizeAngle(gate.angle);
+  let ba = normalizeAngle(beamAngle);
+
+  let diff = Math.abs(angleDiff(gapCenter, ba));
+
+  if (diff <= gate.gapHalf * 0.4) return 'perfect';
+  if (diff <= gate.gapHalf) return 'clear';
+  return 'miss';
+}
+
+// ── Input ─────────────────────────────────────────────────────────────────────
+function handleInput() {
+  if (state === 'start') {
+    state = 'playing';
+    resetGame();
+    return;
+  }
+  if (state === 'gameover') {
+    state = 'playing';
+    resetGame();
+    return;
+  }
+  if (state === 'playing') {
+    orbitDir *= -1;
+    // small flip particle burst at ship pos
+    const sx = CX + Math.cos(shipAngle) * ORBIT_R;
+    const sy = CY + Math.sin(shipAngle) * ORBIT_R;
+    addParticles(sx, sy, 8, hue, false);
+  }
+}
+
+canvas.addEventListener('pointerdown', (e) => { e.preventDefault(); handleInput(); });
+window.addEventListener('keydown', (e) => {
+  if (e.code === 'Space' || e.code === 'Enter') { e.preventDefault(); handleInput(); }
+});
+
+// ── Share ─────────────────────────────────────────────────────────────────────
+function shareScore() {
+  const text = `I scored ${score} in Orbit Beam! Peak combo ×${peakCombo}. Can you beat me? https://balinti.github.io/orbit-beam/`;
+  if (navigator.share) {
+    navigator.share({ title: 'Orbit Beam', text, url: 'https://balinti.github.io/orbit-beam/' }).catch(()=>{});
+  } else {
+    navigator.clipboard.writeText(text).then(() => {}).catch(() => {});
+  }
+}
+
+// ── Update ─────────────────────────────────────────────────────────────────────
+function update(dt) {
+  const ts = timeScale;
+  const dtS = dt * ts; // scaled dt in ms
+
+  frameHue = (frameHue + 0.04) % 360;
+  hue = (hue + 0.04 * ts) % 360;
+
+  // near-miss slow-mo
+  if (nearMissTimer > 0) {
+    nearMissTimer -= dt;
+    timeScale = 0.6;
+    if (nearMissTimer <= 0) timeScale = 1;
+  }
+
+  // shake decay
+  if (shakeDur > 0) {
+    shakeDur -= dt;
+    if (shakeDur <= 0) { shakeAmt = 0; shakeDur = 0; }
+  }
+
+  // stars drift
+  for (const s of stars) {
+    s.y += s.speed * ts;
+    if (s.y > H) { s.y = 0; s.x = Math.random() * W; }
+  }
+
+  // update particles
+  for (let i = particles.length - 1; i >= 0; i--) {
+    const p = particles[i];
+    p.x += p.vx * ts;
+    p.y += p.vy * ts;
+    p.vy += 0.06 * ts;
+    p.life -= p.decay * ts;
+    if (p.life <= 0) particles.splice(i, 1);
+  }
+
+  // move ship
+  const angSpeed = (BASE_SPEED + difficulty * 0.025) * (Math.PI / 180) * (dtS / 16.67);
+  shipAngle += orbitDir * angSpeed;
+
+  // spawn gates
+  spawnTimer += dt;
+  const si = Math.max(600, spawnInterval - difficulty * 18);
+  if (spawnTimer >= si) {
+    spawnTimer = 0;
+    spawnGate();
+  }
+
+  // update gates
+  for (let i = gates.length - 1; i >= 0; i--) {
+    const g = gates[i];
+
+    // fade in
+    if (g.alpha < 1) g.alpha = Math.min(1, g.alpha + 0.04 * ts);
+
+    // rotate gate opening
+    g.angle += g.rotSpeed * dtS;
+    if (g.double) g.angle2 += g.rotSpeed * dtS;
+
+    // fakeout logic
+    if (g.type === 'fakeout') {
+      if (g.fakePhase === 0) {
+        g.fakeTimer += dt;
+        if (g.fakeTimer > 700) {
+          g.fakePhase = 1;
+          g.fakeTimer = 0;
+        }
+      } else if (g.fakePhase === 1) {
+        // blink transition
+        g.fakeTimer += dt;
+        if (g.fakeTimer > 350) {
+          g.angle = g.fakeNewAngle;
+          g.fakePhase = 2;
+        }
+      }
+    }
+
+    // check beam vs gate (only active non-cleared gates)
+    if (!g.cleared && !g.dead) {
+      // The beam sweeps continuously. We check: does the gate's opening zone match the beam?
+      // We only evaluate when beam is in the vicinity of the gate ring (it always is).
+      // We need to detect the moment the beam crosses the gate.
+      // Strategy: track previous beam angle vs current; detect crossing of gap center ± gapHalf.
+      // Simpler: check each frame if beam is "aimed at" this gate.
+      // A gate is "aimed at" if the angular distance from beamAngle to gapCenter < (gapHalf + margin).
+      // We mark as "engaged" once in range, then mark cleared/dead on exit.
+
+      if (!g._engaged) {
+        // not yet in engagement range
+        const diff = Math.abs(angleDiff(normalizeAngle(g.angle), normalizeAngle(shipAngle)));
+        if (diff <= g.gapHalf + 0.55) {
+          g._engaged = true;
+          g._engageAngle = shipAngle;
+        }
+      } else {
+        // in engagement range — wait for beam to exit gap zone to determine result
+        const diff = Math.abs(angleDiff(normalizeAngle(g.angle), normalizeAngle(shipAngle)));
+        if (diff > g.gapHalf + 0.55) {
+          // exited — determine result
+          const exitDiff = Math.abs(angleDiff(normalizeAngle(g.angle), normalizeAngle(shipAngle)));
+          // Was the transit a clear or miss?
+          // Re-check at engagement point
+          const atEngage = Math.abs(angleDiff(normalizeAngle(g.angle), normalizeAngle(g._engageAngle || shipAngle)));
+          const result = (atEngage <= g.gapHalf) ? ((atEngage <= g.gapHalf * 0.4) ? 'perfect' : 'clear') : 'miss';
+
+          if (result === 'miss') {
+            // also check if near-miss (within 15% of gap edge)
+            const nearMissThreshold = g.gapHalf * 1.15;
+            if (atEngage <= nearMissThreshold) {
+              // near miss — trigger slow-mo + sparks
+              nearMissTimer = 120;
+              timeScale = 0.6;
+              const bx = CX + Math.cos(shipAngle) * (ORBIT_R + 60);
+              const by = CY + Math.sin(shipAngle) * (ORBIT_R + 60);
+              addNearMissSparks(bx, by);
+            }
+            // GAME OVER
+            addDeathParticles();
+            addShake(12, 400);
+            endGame();
+            return;
+          }
+
+          // Cleared!
+          g.cleared = true;
+          combo++;
+          if (combo > peakCombo) peakCombo = combo;
+          const mult = Math.min(combo, 6);
+          const pts  = result === 'perfect' ? 3 * mult : 1 * mult;
+          score += pts;
+
+          // particles
+          const bx = CX + Math.cos(g.angle) * ((GATE_INNER_R + GATE_OUTER_R) / 2);
+          const by = CY + Math.sin(g.angle) * ((GATE_INNER_R + GATE_OUTER_R) / 2);
+          addParticles(bx, by, result === 'perfect' ? 22 : 12, hue, result === 'perfect');
+          addShake(result === 'perfect' ? 5 : 3, 150);
+        }
+      }
+    }
+
+    // Double gate second opening check
+    if (g.double && !g.cleared2 && !g.dead && g.cleared) {
+      if (!g._engaged2) {
+        const diff2 = Math.abs(angleDiff(normalizeAngle(g.angle2), normalizeAngle(shipAngle)));
+        if (diff2 <= g.gapHalf2 + 0.55) {
+          g._engaged2 = true;
+          g._engage2Angle = shipAngle;
+        }
+      } else {
+        const diff2 = Math.abs(angleDiff(normalizeAngle(g.angle2), normalizeAngle(shipAngle)));
+        if (diff2 > g.gapHalf2 + 0.55) {
+          const atE2 = Math.abs(angleDiff(normalizeAngle(g.angle2), normalizeAngle(g._engage2Angle || shipAngle)));
+          if (atE2 > g.gapHalf2) {
+            // miss second gate
+            addDeathParticles();
+            addShake(12, 400);
+            endGame();
+            return;
+          }
+          g.cleared2 = true;
+          combo++;
+          if (combo > peakCombo) peakCombo = combo;
+          const mult = Math.min(combo, 6);
+          score += mult;
+          addParticles(CX + Math.cos(g.angle2) * ((GATE_INNER_R + GATE_OUTER_R) / 2),
+                       CY + Math.sin(g.angle2) * ((GATE_INNER_R + GATE_OUTER_R) / 2), 10, (hue + 120) % 360, false);
+        }
+      }
+    }
+
+    // remove cleared + far away gates
+    // Remove gates that are fully cleared and ship has moved well past them
+    if (g.cleared && (!g.double || g.cleared2)) {
+      // mark for cleanup after a delay
+      if (!g._clearTimer) g._clearTimer = 0;
+      g._clearTimer += dt;
+      if (g._clearTimer > 1200) gates.splice(i, 1);
+    }
+
+    // remove gates that are way off camera or too old (safety cleanup)
+    if (!g._age) g._age = 0;
+    g._age += dt;
+    if (g._age > 12000) gates.splice(i, 1);
+  }
+
+  // Increase difficulty
+  difficulty += dtS * 0.003;
+}
+
+function endGame() {
+  state = 'gameover';
+  if (score > bestScore) { bestScore = score; localStorage.setItem('ob_best', bestScore); }
+  if (peakCombo > bestCombo) { bestCombo = peakCombo; localStorage.setItem('ob_combo', bestCombo); }
+  timeScale = 1;
+}
+
+// ── Draw helpers ───────────────────────────────────────────────────────────────
+function drawStars() {
+  for (const s of stars) {
+    const a = s.brightness * (0.6 + 0.4 * Math.sin(Date.now() * 0.001 + s.hOffset));
+    ctx.fillStyle = `hsla(${(frameHue + s.hOffset) % 360}, 40%, 85%, ${a})`;
+    ctx.beginPath();
+    ctx.arc(s.x, s.y, s.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+}
+
+function drawPlanet() {
+  // glow
+  const grd = ctx.createRadialGradient(CX, CY, PLANET_R * 0.3, CX, CY, PLANET_R * 2.2);
+  grd.addColorStop(0, `hsla(${hue}, 80%, 60%, 0.25)`);
+  grd.addColorStop(1, 'transparent');
+  ctx.fillStyle = grd;
+  ctx.beginPath();
+  ctx.arc(CX, CY, PLANET_R * 2.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // body
+  const pg = ctx.createRadialGradient(CX - PLANET_R * 0.3, CY - PLANET_R * 0.3, 2, CX, CY, PLANET_R);
+  pg.addColorStop(0, `hsl(${(hue + 40) % 360}, 70%, 70%)`);
+  pg.addColorStop(1, `hsl(${hue}, 60%, 35%)`);
+  ctx.fillStyle = pg;
+  ctx.beginPath();
+  ctx.arc(CX, CY, PLANET_R, 0, Math.PI * 2);
+  ctx.fill();
+
+  // ring
+  ctx.strokeStyle = `hsla(${(hue + 180) % 360}, 70%, 70%, 0.5)`;
+  ctx.lineWidth = 2;
+  ctx.beginPath();
+  ctx.ellipse(CX, CY, PLANET_R * 1.7, PLANET_R * 0.45, 0.35, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawOrbitTrack() {
+  ctx.strokeStyle = `hsla(${hue}, 50%, 60%, 0.12)`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.arc(CX, CY, ORBIT_R, 0, Math.PI * 2);
+  ctx.stroke();
+}
+
+function drawShip(sx, sy) {
+  ctx.save();
+  ctx.translate(sx, sy);
+  ctx.rotate(shipAngle + Math.PI / 2);
+  // ship glow
+  const sg = ctx.createRadialGradient(0, 0, 1, 0, 0, SHIP_SIZE * 2);
+  sg.addColorStop(0, `hsla(${hue}, 100%, 80%, 0.5)`);
+  sg.addColorStop(1, 'transparent');
+  ctx.fillStyle = sg;
+  ctx.beginPath();
+  ctx.arc(0, 0, SHIP_SIZE * 2, 0, Math.PI * 2);
+  ctx.fill();
+  // ship body (triangle)
+  ctx.fillStyle = `hsl(${hue}, 90%, 75%)`;
+  ctx.strokeStyle = `hsl(${hue}, 100%, 90%)`;
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.moveTo(0, -SHIP_SIZE);
+  ctx.lineTo(SHIP_SIZE * 0.65, SHIP_SIZE * 0.8);
+  ctx.lineTo(-SHIP_SIZE * 0.65, SHIP_SIZE * 0.8);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  ctx.restore();
+}
+
+function drawBeam(sx, sy) {
+  const bx = CX + Math.cos(shipAngle) * (ORBIT_R + BEAM_LEN);
+  const by = CY + Math.sin(shipAngle) * (ORBIT_R + BEAM_LEN);
+
+  // outer glow
+  ctx.strokeStyle = `hsla(${hue}, 100%, 70%, 0.18)`;
+  ctx.lineWidth = 9;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+
+  // mid glow
+  ctx.strokeStyle = `hsla(${hue}, 100%, 80%, 0.4)`;
+  ctx.lineWidth = 4;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+
+  // core
+  ctx.strokeStyle = `hsl(${hue}, 100%, 95%)`;
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(sx, sy);
+  ctx.lineTo(bx, by);
+  ctx.stroke();
+}
+
+function drawGate(g, alpha) {
+  const innerR = GATE_INNER_R;
+  const outerR = GATE_OUTER_R;
+  const gapA = g.gapHalf;
+  const ca    = normalizeAngle(g.angle);
+
+  // Blink for fakeout phase 1
+  let drawAlpha = g.alpha * alpha;
+  if (g.type === 'fakeout' && g.fakePhase === 1) {
+    drawAlpha *= (Math.sin(Date.now() * 0.025) * 0.5 + 0.5);
+  }
+
+  ctx.save();
+  ctx.globalAlpha = drawAlpha;
+
+  function drawRingArc(gapCenter, gapHalfArg, color, color2, lineW) {
+    const startAngle = gapCenter + gapHalfArg;
+    const endAngle   = gapCenter - gapHalfArg + Math.PI * 2;
+
+    // Solid part gradient
+    ctx.strokeStyle = color;
+    ctx.lineWidth = lineW;
+    ctx.shadowColor = color2;
+    ctx.shadowBlur = 8;
+    ctx.beginPath();
+    ctx.arc(CX, CY, (innerR + outerR) / 2, startAngle, endAngle);
+    ctx.stroke();
+    ctx.shadowBlur = 0;
+
+    // Gap highlight (safe zone marker)
+    ctx.strokeStyle = `hsla(${(hue + 120) % 360}, 100%, 75%, 0.65)`;
+    ctx.lineWidth = lineW * 0.6;
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.arc(CX, CY, (innerR + outerR) / 2, gapCenter - gapHalfArg, gapCenter + gapHalfArg);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  const gateHue = g.type === 'fakeout' ? (hue + 30) % 360 : hue;
+  drawRingArc(ca, gapA,
+    `hsl(${(gateHue + 180) % 360}, 75%, 60%)`,
+    `hsl(${(gateHue + 180) % 360}, 90%, 70%)`,
+    (outerR - innerR)
+  );
+
+  if (g.double) {
+    drawRingArc(normalizeAngle(g.angle2), g.gapHalf2,
+      `hsl(${(gateHue + 240) % 360}, 75%, 55%)`,
+      `hsl(${(gateHue + 240) % 360}, 90%, 65%)`,
+      (outerR - innerR)
+    );
+  }
+
+  ctx.restore();
+}
+
+function drawParticles() {
+  for (const p of particles) {
+    ctx.globalAlpha = p.life;
+    ctx.fillStyle = `hsl(${p.h}, 90%, 70%)`;
+    ctx.beginPath();
+    ctx.arc(p.x, p.y, p.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+}
+
+function drawHUD() {
+  // Score
+  ctx.textAlign = 'center';
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 38px system-ui, sans-serif';
+  ctx.fillText(score, CX, CY - 145);
+
+  // Combo
+  if (combo >= 2) {
+    const mult = Math.min(combo, 6);
+    ctx.fillStyle = `hsl(${hue}, 100%, 75%)`;
+    ctx.font = `bold 16px system-ui, sans-serif`;
+    ctx.fillText(`×${mult} COMBO`, CX, CY - 120);
+  }
+
+  // Best
+  ctx.fillStyle = 'rgba(255,255,255,0.4)';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.textAlign = 'right';
+  ctx.fillText(`BEST: ${bestScore}`, W - 12, 22);
+  ctx.textAlign = 'left';
+  ctx.fillText(`SCORE: ${score}`, 12, 22);
+  ctx.textAlign = 'center';
+}
+
+function drawStartScreen() {
+  // Background
+  ctx.fillStyle = 'rgba(10,10,26,0.85)';
+  ctx.fillRect(0, 0, W, H);
+
+  drawStars();
+  drawPlanet();
+  drawOrbitTrack();
+
+  // Title
+  ctx.textAlign = 'center';
+  const t = Date.now() * 0.001;
+  const pulse = Math.sin(t * 2) * 0.08 + 0.92;
+
+  ctx.save();
+  ctx.translate(CX, CY - 100);
+  ctx.scale(pulse, pulse);
+  ctx.fillStyle = `hsl(${frameHue * 3 % 360}, 90%, 75%)`;
+  ctx.font = 'bold 42px system-ui, sans-serif';
+  ctx.fillText('ORBIT BEAM', 0, 0);
+  ctx.restore();
+
+  ctx.fillStyle = `hsla(${(frameHue * 3 + 60) % 360}, 80%, 80%, 0.8)`;
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.fillText('GATE RUNNER', CX, CY - 70);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.7)';
+  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillText('Tap or press Space to Start', CX, CY + 20);
+
+  if (bestScore > 0) {
+    ctx.fillStyle = 'rgba(255,255,255,0.4)';
+    ctx.font = '13px system-ui, sans-serif';
+    ctx.fillText(`Best: ${bestScore}  |  Peak Combo: ×${bestCombo}`, CX, CY + 48);
+  }
+
+  ctx.fillStyle = 'rgba(255,255,255,0.3)';
+  ctx.font = '12px system-ui, sans-serif';
+  ctx.fillText('Flip orbit direction · Pass through gate openings', CX, H - 55);
+  ctx.fillText('Miss = Game Over', CX, H - 36);
+}
+
+function drawGameOverScreen() {
+  ctx.fillStyle = 'rgba(10,10,26,0.82)';
+  ctx.fillRect(0, 0, W, H);
+
+  drawStars();
+  drawPlanet();
+
+  const isNewBest = score >= bestScore && score > 0;
+
+  ctx.textAlign = 'center';
+
+  if (isNewBest) {
+    ctx.fillStyle = `hsl(${(frameHue * 3 + 45) % 360}, 100%, 75%)`;
+    ctx.font = 'bold 20px system-ui, sans-serif';
+    ctx.fillText('✦ NEW BEST ✦', CX, CY - 105);
+  } else {
+    ctx.fillStyle = 'rgba(255,100,100,0.9)';
+    ctx.font = 'bold 24px system-ui, sans-serif';
+    ctx.fillText('GAME OVER', CX, CY - 105);
+  }
+
+  ctx.fillStyle = '#fff';
+  ctx.font = 'bold 54px system-ui, sans-serif';
+  ctx.fillText(score, CX, CY - 45);
+
+  ctx.fillStyle = 'rgba(255,255,255,0.55)';
+  ctx.font = '14px system-ui, sans-serif';
+  ctx.fillText(`Best: ${bestScore}   |   Peak Combo: ×${peakCombo}`, CX, CY - 14);
+
+  // Tap to retry
+  const tapPulse = 0.6 + 0.4 * Math.sin(Date.now() * 0.004);
+  ctx.fillStyle = `rgba(255,255,255,${tapPulse})`;
+  ctx.font = '16px system-ui, sans-serif';
+  ctx.fillText('Tap or press Space to Retry', CX, CY + 30);
+
+  // Share button (show if score >= 10)
+  if (score >= 10) {
+    ctx.fillStyle = `hsla(${(frameHue * 3) % 360}, 80%, 65%, 0.9)`;
+    ctx.font = 'bold 14px system-ui, sans-serif';
+    ctx.fillText('↑ Share Score', CX, CY + 60);
+  }
+}
+
+// ── Main draw ─────────────────────────────────────────────────────────────────
+function draw() {
+  // Shake offset
+  let sx = 0, sy = 0;
+  if (shakeAmt > 0 && shakeDur > 0) {
+    sx = (Math.random() - 0.5) * shakeAmt;
+    sy = (Math.random() - 0.5) * shakeAmt;
+  }
+
+  ctx.save();
+  ctx.translate(sx, sy);
+
+  // Background
+  const bgGrd = ctx.createLinearGradient(0, 0, 0, H);
+  bgGrd.addColorStop(0, '#06061a');
+  bgGrd.addColorStop(1, `hsl(${hue}, 25%, 8%)`);
+  ctx.fillStyle = bgGrd;
+  ctx.fillRect(-sx, -sy, W, H);
+
+  if (state === 'start') {
+    frameHue = (frameHue + 0.1) % 360;
+    drawStartScreen();
+    ctx.restore();
+    return;
+  }
+
+  if (state === 'gameover') {
+    frameHue = (frameHue + 0.1) % 360;
+    drawGameOverScreen();
+    ctx.restore();
+    return;
+  }
+
+  // PLAYING
+  drawStars();
+  drawOrbitTrack();
+
+  // Gates (behind planet)
+  for (const g of gates) drawGate(g, 1);
+
+  drawPlanet();
+
+  // Ship + Beam
+  const shipX = CX + Math.cos(shipAngle) * ORBIT_R;
+  const shipY = CY + Math.sin(shipAngle) * ORBIT_R;
+  drawBeam(shipX, shipY);
+  drawShip(shipX, shipY);
+
+  drawParticles();
+  drawHUD();
+
+  // Orbit direction indicator
+  ctx.save();
+  ctx.globalAlpha = 0.35;
+  ctx.fillStyle = `hsl(${hue}, 80%, 70%)`;
+  ctx.font = '11px system-ui, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.fillText(orbitDir === 1 ? '↻ CW' : '↺ CCW', CX, CY + 200);
+  ctx.restore();
+
+  ctx.restore();
+}
+
+// ── Loop ──────────────────────────────────────────────────────────────────────
+function loop(ts) {
+  requestAnimationFrame(loop);
+
+  if (!lastTime) { lastTime = ts; }
+  let dt = Math.min(ts - lastTime, 50); // cap at 50ms to avoid spiral of death
+  lastTime = ts;
+
+  if (state === 'playing') update(dt);
+
+  draw();
+}
+
+// ── Share button hit test ─────────────────────────────────────────────────────
+canvas.addEventListener('pointerdown', (e) => {
+  if (state === 'gameover' && score >= 10) {
+    const rect = canvas.getBoundingClientRect();
+    const scaleX = W / rect.width;
+    const scaleY = H / rect.height;
+    const cx = (e.clientX - rect.left) * scaleX;
+    const cy = (e.clientY - rect.top) * scaleY;
+    // Share button is at approx CX, CY+60 — hit zone ±60x20
+    if (Math.abs(cx - CX) < 80 && Math.abs(cy - (CY + 60)) < 20) {
+      shareScore();
+      return;
+    }
+  }
+}, true);
+
+// ── Init ─────────────────────────────────────────────────────────────────────
+initStars();
+frameHue = 0;
+requestAnimationFrame(loop);
+
+})();
+</script>
+</body>
+</html>
